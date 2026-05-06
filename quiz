@@ -1,0 +1,225 @@
+import { useState, useEffect, useRef } from "react";
+
+const CATEGORIES = ["Animals", "Food & Drink", "Space", "History", "Science", "Pop Culture", "Geography", "Sports"];
+
+const ROASTS = [
+  "Yikes. Even my grandma got that one.",
+  "Bold strategy. Didn't work, but bold.",
+  "I'm not mad. I'm just... disappointed.",
+  "Were you guessing with your eyes closed?",
+  "That answer was... a choice.",
+  "The audacity. Truly.",
+  "I've seen better guesses from a confused golden retriever.",
+  "Not even close, champ.",
+];
+
+const PRAISES = [
+  "BOOM! You genius!",
+  "Okay okay, not bad!",
+  "Look at you go!",
+  "Absolutely cooked it!",
+  "Big brain energy detected.",
+  "Someone's been studying!",
+  "On fire! Don't stop!",
+  "That's the stuff!",
+];
+
+const systemPrompt = `You are a funny, quirky trivia game host. Generate a trivia question as JSON only — no markdown, no backticks, no preamble. 
+Return exactly this format:
+{
+  "question": "...",
+  "options": ["A) ...", "B) ...", "C) ...", "D) ..."],
+  "answer": "A",
+  "funFact": "A short funny or surprising fact about the correct answer."
+}
+The answer field must be just the letter: A, B, C, or D.
+Make questions fun, surprising, and occasionally weird. Vary difficulty.`;
+
+export default function BrainBlitz() {
+  const [screen, setScreen] = useState("home");
+  const [score, setScore] = useState(0);
+  const [streak, setStreak] = useState(0);
+  const [bestStreak, setBestStreak] = useState(0);
+  const [questionNum, setQuestionNum] = useState(0);
+  const [category, setCategory] = useState("");
+  const [question, setQuestion] = useState(null);
+  const [selected, setSelected] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [feedback, setFeedback] = useState(null);
+  const [roastMode, setRoastMode] = useState(false);
+  const [totalQ, setTotalQ] = useState(0);
+  const [correct, setCorrect] = useState(0);
+
+  async function fetchQuestion() {
+    setLoading(true);
+    setSelected(null);
+    setFeedback(null);
+    const cat = CATEGORIES[Math.floor(Math.random() * CATEGORIES.length)];
+    setCategory(cat);
+    try {
+      const res = await fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: "claude-sonnet-4-20250514",
+          max_tokens: 1000,
+          system: systemPrompt,
+          messages: [{ role: "user", content: `Give me a trivia question about: ${cat}` }]
+        })
+      });
+      const data = await res.json();
+      const text = data.content.find(b => b.type === "text")?.text || "";
+      const clean = text.replace(/```json|```/g, "").trim();
+      const parsed = JSON.parse(clean);
+      setQuestion(parsed);
+    } catch (e) {
+      setQuestion({
+        question: "What color is the sky on a clear day?",
+        options: ["A) Green", "B) Blue", "C) Pink", "D) Plaid"],
+        answer: "B",
+        funFact: "The sky appears blue due to Rayleigh scattering. Plaid skies remain unconfirmed."
+      });
+    }
+    setLoading(false);
+  }
+
+  function startGame() {
+    setScore(0); setStreak(0); setQuestionNum(0); setTotalQ(0); setCorrect(0);
+    setScreen("game");
+    fetchQuestion();
+  }
+
+  function handleAnswer(opt) {
+    if (selected || loading) return;
+    const letter = opt[0];
+    const isCorrect = letter === question.answer;
+    setSelected(opt);
+    setTotalQ(t => t + 1);
+    if (isCorrect) {
+      const newStreak = streak + 1;
+      setStreak(newStreak);
+      if (newStreak > bestStreak) setBestStreak(newStreak);
+      setScore(s => s + (10 + (newStreak > 1 ? (newStreak - 1) * 2 : 0)));
+      setCorrect(c => c + 1);
+      setFeedback({ type: "correct", msg: PRAISES[Math.floor(Math.random() * PRAISES.length)] });
+    } else {
+      setStreak(0);
+      setFeedback({ type: "wrong", msg: roastMode ? ROASTS[Math.floor(Math.random() * ROASTS.length)] : "Not quite! Here's the thing though..." });
+    }
+  }
+
+  function next() {
+    const newQ = questionNum + 1;
+    if (newQ >= 10) {
+      setScreen("end");
+    } else {
+      setQuestionNum(newQ);
+      fetchQuestion();
+    }
+  }
+
+  const optLetters = { "A)": 0, "B)": 1, "C)": 2, "D)": 3 };
+
+  function optStyle(opt) {
+    if (!selected) return { border: "0.5px solid var(--color-border-secondary)", background: "var(--color-background-primary)", cursor: "pointer" };
+    const letter = opt[0];
+    if (letter === question.answer) return { border: "1.5px solid #1D9E75", background: "#E1F5EE", color: "#085041" };
+    if (opt === selected && letter !== question.answer) return { border: "1.5px solid #E24B4A", background: "#FCEBEB", color: "#501313" };
+    return { border: "0.5px solid var(--color-border-tertiary)", background: "var(--color-background-secondary)", color: "var(--color-text-secondary)", opacity: 0.6 };
+  }
+
+  const pct = totalQ > 0 ? Math.round((correct / totalQ) * 100) : 0;
+
+  if (screen === "home") return (
+    <div style={{ maxWidth: 520, margin: "0 auto", padding: "2rem 1rem", textAlign: "center" }}>
+      <div style={{ fontSize: 40, marginBottom: 8 }}>🧠</div>
+      <h1 style={{ fontSize: 26, fontWeight: 500, margin: "0 0 6px", color: "var(--color-text-primary)" }}>Brain Blitz</h1>
+      <p style={{ color: "var(--color-text-secondary)", fontSize: 15, margin: "0 0 2rem" }}>10 questions. Random topics. Possibly humiliating.</p>
+      <div style={{ background: "var(--color-background-secondary)", borderRadius: 12, padding: "1rem 1.25rem", marginBottom: "1.5rem", textAlign: "left" }}>
+        <p style={{ fontSize: 14, fontWeight: 500, margin: "0 0 8px", color: "var(--color-text-primary)" }}>Roast Me mode</p>
+        <p style={{ fontSize: 13, color: "var(--color-text-secondary)", margin: "0 0 10px" }}>When you're wrong, the game gets extra sassy.</p>
+        <label style={{ display: "flex", alignItems: "center", gap: 10, cursor: "pointer" }}>
+          <div onClick={() => setRoastMode(r => !r)} style={{ width: 44, height: 24, borderRadius: 12, background: roastMode ? "#1D9E75" : "var(--color-border-secondary)", position: "relative", transition: "background 0.2s", cursor: "pointer" }}>
+            <div style={{ position: "absolute", top: 3, left: roastMode ? 22 : 3, width: 18, height: 18, borderRadius: "50%", background: "#fff", transition: "left 0.2s" }} />
+          </div>
+          <span style={{ fontSize: 14, color: "var(--color-text-primary)" }}>{roastMode ? "Enabled — prepare to suffer" : "Disabled — you're safe"}</span>
+        </label>
+      </div>
+      {bestStreak > 0 && <p style={{ fontSize: 13, color: "var(--color-text-secondary)", marginBottom: "1rem" }}>Best streak: {bestStreak} 🔥</p>}
+      <button onClick={startGame} style={{ width: "100%", padding: "12px", fontSize: 16, fontWeight: 500, borderRadius: 10, background: "#534AB7", color: "#fff", border: "none", cursor: "pointer" }}>Let's Play</button>
+    </div>
+  );
+
+  if (screen === "end") return (
+    <div style={{ maxWidth: 520, margin: "0 auto", padding: "2rem 1rem", textAlign: "center" }}>
+      <div style={{ fontSize: 40, marginBottom: 8 }}>{pct >= 70 ? "🏆" : pct >= 40 ? "🤔" : "💀"}</div>
+      <h2 style={{ fontSize: 22, fontWeight: 500, margin: "0 0 4px" }}>Game over!</h2>
+      <p style={{ color: "var(--color-text-secondary)", fontSize: 15, margin: "0 0 1.5rem" }}>
+        {pct >= 80 ? "You absolute genius." : pct >= 50 ? "Decent showing. Could be worse." : "Better luck next brain."}
+      </p>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10, marginBottom: "1.5rem" }}>
+        {[["Score", score], ["Correct", `${correct}/10`], ["Accuracy", `${pct}%`]].map(([l, v]) => (
+          <div key={l} style={{ background: "var(--color-background-secondary)", borderRadius: 10, padding: "1rem 0.75rem" }}>
+            <div style={{ fontSize: 12, color: "var(--color-text-secondary)", marginBottom: 4 }}>{l}</div>
+            <div style={{ fontSize: 22, fontWeight: 500 }}>{v}</div>
+          </div>
+        ))}
+      </div>
+      <div style={{ display: "flex", gap: 10 }}>
+        <button onClick={startGame} style={{ flex: 1, padding: "11px", fontSize: 15, fontWeight: 500, borderRadius: 10, background: "#534AB7", color: "#fff", border: "none", cursor: "pointer" }}>Play Again</button>
+        <button onClick={() => setScreen("home")} style={{ flex: 1, padding: "11px", fontSize: 15, fontWeight: 500, borderRadius: 10, background: "var(--color-background-secondary)", color: "var(--color-text-primary)", border: "0.5px solid var(--color-border-secondary)", cursor: "pointer" }}>Home</button>
+      </div>
+    </div>
+  );
+
+  return (
+    <div style={{ maxWidth: 520, margin: "0 auto", padding: "1.5rem 1rem" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1.25rem" }}>
+        <div style={{ fontSize: 13, color: "var(--color-text-secondary)" }}>Q {questionNum + 1} / 10</div>
+        <div style={{ display: "flex", gap: 12 }}>
+          {streak >= 2 && <span style={{ fontSize: 13, background: "#FAEEDA", color: "#633806", padding: "3px 10px", borderRadius: 20, fontWeight: 500 }}>🔥 {streak} streak</span>}
+          <span style={{ fontSize: 13, fontWeight: 500, color: "var(--color-text-primary)" }}>{score} pts</span>
+        </div>
+      </div>
+
+      <div style={{ height: 4, background: "var(--color-background-secondary)", borderRadius: 4, marginBottom: "1.5rem" }}>
+        <div style={{ height: 4, borderRadius: 4, background: "#534AB7", width: `${(questionNum / 10) * 100}%`, transition: "width 0.3s" }} />
+      </div>
+
+      {loading ? (
+        <div style={{ textAlign: "center", padding: "3rem 0", color: "var(--color-text-secondary)" }}>
+          <div style={{ fontSize: 28, marginBottom: 10 }}>🤔</div>
+          <p style={{ fontSize: 15 }}>Cooking up a question about {category}...</p>
+        </div>
+      ) : question && (
+        <>
+          <div style={{ background: "var(--color-background-secondary)", borderRadius: 12, padding: "1rem 1.25rem", marginBottom: "1.25rem" }}>
+            <span style={{ fontSize: 12, color: "#534AB7", fontWeight: 500, display: "block", marginBottom: 6 }}>{category}</span>
+            <p style={{ fontSize: 16, lineHeight: 1.6, margin: 0, color: "var(--color-text-primary)" }}>{question.question}</p>
+          </div>
+
+          <div style={{ display: "flex", flexDirection: "column", gap: 10, marginBottom: "1.25rem" }}>
+            {question.options.map(opt => (
+              <button key={opt} onClick={() => handleAnswer(opt)} style={{ textAlign: "left", padding: "12px 14px", borderRadius: 10, fontSize: 15, fontWeight: 400, transition: "all 0.15s", lineHeight: 1.4, ...optStyle(opt) }}>
+                {opt}
+              </button>
+            ))}
+          </div>
+
+          {feedback && (
+            <div style={{ borderRadius: 10, padding: "12px 14px", marginBottom: "1rem", background: feedback.type === "correct" ? "#E1F5EE" : "#FCEBEB" }}>
+              <p style={{ margin: "0 0 6px", fontWeight: 500, fontSize: 15, color: feedback.type === "correct" ? "#085041" : "#501313" }}>{feedback.msg}</p>
+              <p style={{ margin: 0, fontSize: 13, color: feedback.type === "correct" ? "#0F6E56" : "#993C1D" }}>{question.funFact}</p>
+            </div>
+          )}
+
+          {selected && (
+            <button onClick={next} style={{ width: "100%", padding: "12px", fontSize: 15, fontWeight: 500, borderRadius: 10, background: "#534AB7", color: "#fff", border: "none", cursor: "pointer" }}>
+              {questionNum >= 9 ? "See Results" : "Next Question →"}
+            </button>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
